@@ -1,0 +1,37 @@
+# api-pixel
+
+Sample Laravel 13 REST API (PHP 8.4, MySQL 8.4, Sanctum token auth) running in Docker.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the system design and the Messenger order-attribution flow.
+
+## Run
+
+```bash
+docker compose up -d --build
+curl http://localhost:8000/api
+```
+
+The first start installs dependencies (if `vendor/` is missing), creates `.env` and runs migrations.
+
+## Endpoints
+
+| Method | URL | Auth |
+|---|---|---|
+| GET | /api | – |
+| POST | /api/auth/register | – |
+| POST | /api/auth/login | – |
+| GET | /api/auth/me | Bearer |
+| POST | /api/auth/logout | Bearer |
+| GET/POST | /api/pixels | Bearer |
+| GET/PUT/PATCH/DELETE | /api/pixels/{id} | Bearer |
+
+Send `Accept: application/json` and `Authorization: Bearer <token>`.
+
+## Useful commands
+
+```bash
+docker compose exec app php artisan migrate
+docker compose exec app php artisan test
+docker compose exec app composer require <package>
+docker compose down        # stop (add -v to delete DB data)
+```
