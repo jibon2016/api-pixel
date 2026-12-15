@@ -2,7 +2,32 @@
 
 `api-pixel` is a Laravel 13 REST API (PHP 8.4, MySQL 8.4, Sanctum token auth, database queue) running in Docker.
 
-This document describes the current structure and the **planned chat order-attribution feature** for **Messenger** and **WhatsApp**: find out which Meta ad brought in each customer whose order was confirmed in the chat, then send a `MessengerPurchase` / `WhatsAppPurchase` pixel event to the Meta Conversions API.
+This document describes the current structure and the **planned order-attribution feature**: for every order, find out which Meta ad brought the customer in, then send a purchase event to the Meta Conversions API (the pixel).
+
+Orders come from **three sources**:
+
+| | **Messenger** | **WhatsApp** | **Phone call** |
+|---|---|---|---|
+| How we learn about the order | Automatic: webhook, Page sends the confirm phrase | Automatic: webhook, business sends the confirm phrase | **Manual**: staff fill in a form (`POST /api/phone-orders`) |
+| How we know the ad | Automatic: ad referral in the webhook | Automatic: ad referral in the webhook | **Manual**: staff type the campaign ID (and the ad ID if known) |
+| Who the customer is | PSID (Page-scoped ID) | `wa_id` + `ctwa_clid` | Phone number and name typed by staff |
+| Pixel event | `MessengerPurchase` | `WhatsAppPurchase` | `PhoneCallPurchase` |
+| `action_source` | `business_messaging` | `business_messaging` | `phone_call` |
+| Details | [Section 2](#2-chat-order-attribution--pixel-events-messenger--whatsapp-planned) | [Section 2](#2-chat-order-attribution--pixel-events-messenger--whatsapp-planned) | [Section 3](#3-phone-call-orders--pixel-events-manual-entry-planned) |
+
+All three end in the **same place**: one order record with `pixel_status = pending`, then the same
+`SendPurchaseEvent` job posts it to the Conversions API.
+
+```mermaid
+flowchart LR
+    M[Messenger webhook] --> Auto[Detect 'order confirmed'<br/>+ find the ad automatically]
+    W[WhatsApp webhook] --> Auto
+    P[Staff form<br/>phone order + campaign ID] --> Manual[Validate<br/>+ look up campaign / ad name]
+    Auto --> Rec[(Order record<br/>pixel_status = pending)]
+    Manual --> Rec
+    Rec --> Send[[SendPurchaseEvent]]
+    Send --> CAPI[Meta Conversions API]
+```
 
 ---
 
@@ -437,7 +462,7 @@ erDiagram
 | POST | `/api/whatsapp-accounts/{id}/messages` | Bearer | Send a text message through the Cloud API **and** run confirmation detection on it (for businesses not using the WhatsApp Business App) |
 | PATCH | `/api/pixels/{id}` | Bearer | Existing; now also accepts `capi_access_token` (never returned) |
 
-There is no endpoint that lists order confirmations. You check the outcome in Meta **Events Manager → Test events /
+There is no endpoint that lists chat order confirmations (phone orders have one, see section 3). You check the outcome in Meta **Events Manager → Test events /
 Overview**, or in the `order_confirmations.pixel_status` column.
 
 ### Configuration (`.env`)
@@ -498,3 +523,152 @@ Run a worker for the queue: `docker compose exec app php artisan queue:work`.
   the config if needed.
 - **Names.** Some Messenger profiles are restricted; WhatsApp profile names are whatever the customer set.
   Missing names are left out of `user_data`.
+
+---
+
+## 3. Phone call orders → pixel events: manual entry (planned)
+
+### Goal
+
+A customer sees an ad, **calls the business by phone**, and orders during the call.
+A phone call gives us **no IDs**: no webhook, no PSID, no `ctwa_clid`, no ad referral.
+So **staff enter the order by hand**, including the campaign the customer came from. Then the API sends a
+`PhoneCallPurchase` pixel event, exactly like the chat orders.
+
+> **How staff know the campaign:** ask the customer ("Where did you see our ad?"), or give each campaign its own
+> phone number, so the number called tells you the campaign. The campaign ID is in **Ads Manager**
+> (Campaigns tab → *Campaign ID* column).
+
+### Flow
+
+```mermaid
+flowchart LR
+    C([Customer]) -->|1. calls| S([Staff])
+    S -->|2. fills form: order + campaign ID| API[POST /api/phone-orders]
+    API --> V{3. Valid?}
+    V -->|no| E422[422 errors]
+    V -->|yes| G[4. Graph API: campaign / ad name]
+    G --> DB[(5. phone_orders<br/>pixel_status = pending)]
+    DB --> Send[[6. SendPurchaseEvent]]
+    Send -->|7. PhoneCallPurchase| CAPI[Conversions API]
+    Send -->|8. sent / failed| DB
+```
+
+1. The customer calls and places the order.
+2. Staff fill in the form (fields below). An app or admin panel calls `POST /api/phone-orders` with a Bearer token.
+3. The API validates it. `order_ref` must be new for this user, so the same order is never sent twice.
+4. If a `campaign_id` / `ad_id` is given, the API fetches its name from the Graph API (this also checks the ID exists).
+   No campaign → `attribution = organic`.
+5. The order is saved with `pixel_status = pending`.
+6. The **same `SendPurchaseEvent` job** as the chat orders sends the event (3 retries, same `event_id`).
+7. Event: `PhoneCallPurchase`, `action_source = phone_call`.
+8. The result is saved: `sent` / `failed` (with the error).
+
+### What staff fill in
+
+| Field | Required | Example | Notes |
+|---|---|---|---|
+| `pixel_id` | yes | `3` | Which of the user's pixels gets the event |
+| `order_ref` | yes | `INV-1042` | Your own order number. Unique per user (stops duplicates) |
+| `customer_phone` | yes | `01712345678` | Normalized to `8801712345678` before hashing |
+| `customer_name` | no | `Rahim Uddin` | Split into first / last name, hashed |
+| `value` | yes | `1450` | Order amount |
+| `currency` | no | `BDT` | Default `PURCHASE_CURRENCY` |
+| `campaign_id` | no | `120211234567000001` | From Ads Manager. Empty = organic |
+| `ad_id` | no | `120211234567890123` | Only if known (more precise than the campaign) |
+| `ordered_at` | no | `2026-12-15 14:30` | Default: now. Must be within the last 7 days |
+| `note` | no | `Called from Facebook ad` | Internal only, not sent to Meta |
+
+### The pixel event
+
+```json
+{
+  "data": [
+    {
+      "event_name": "PhoneCallPurchase",
+      "event_time": 1765789800,
+      "event_id": "phone_order_42",
+      "action_source": "phone_call",
+      "user_data": {
+        "ph": "<sha256 of '8801712345678'>",
+        "fn": "<sha256 of 'rahim'>",
+        "ln": "<sha256 of 'uddin'>",
+        "country": "<sha256 of 'bd'>"
+      },
+      "custom_data": {
+        "currency": "BDT",
+        "value": 1450,
+        "order_id": "INV-1042",
+        "campaign_id": "120211234567000001",
+        "campaign_name": "Dec Sales",
+        "ad_id": null,
+        "ad_name": null,
+        "attribution": "paid",
+        "attribution_source": "manual"
+      }
+    }
+  ]
+}
+```
+
+> **Important:** Meta does **not** use our `campaign_id` to give the ad credit. It matches a phone order to a person
+> through the hashed **phone number and name** (`ph`, `fn`, `ln`). If that person saw or clicked the ad, Meta credits
+> the ad itself. The `campaign_id` / `ad_id` we send in `custom_data` is for **our own reports** and for checking the
+> data in Events Manager.
+
+### Data model
+
+One new table. Campaign and ad names are copied into the row when it is saved, so no extra cache table is needed.
+
+| Table | Key columns |
+|---|---|
+| `phone_orders` | `user_id`, `pixel_id` (FK → `pixels`), `order_ref` (unique with `user_id`), `customer_phone`, `customer_name`, `value`, `currency`, `campaign_id`, `campaign_name`, `ad_id`, `ad_name`, `ordered_at`, `note`, `pixel_status` (`pending`/`sent`/`failed`), `pixel_sent_at`, `pixel_fbtrace_id`, `pixel_error` |
+
+```mermaid
+erDiagram
+    users ||--o{ phone_orders : "enters"
+    pixels ||--o{ phone_orders : "receives events from"
+```
+
+### New code
+
+```
+app/
+├── Http/Controllers/Api/PhoneOrderController.php   # list / create / show phone orders
+├── Http/Requests/StorePhoneOrderRequest.php        # the form rules above
+├── Http/Resources/PhoneOrderResource.php
+├── Models/PhoneOrder.php
+└── Services/Meta/PurchaseEvents/
+    └── PhoneCallPurchaseEvent.php                  # user_data = ph, fn, ln, country
+```
+
+Reused as-is: `SendPurchaseEvent` (it now accepts an `OrderConfirmation` **or** a `PhoneOrder`),
+`ConversionsApiClient`, `GraphApiClient`.
+
+### API endpoints
+
+| Method | URL | Auth | Purpose |
+|---|---|---|---|
+| GET | `/api/phone-orders` | Bearer | List the user's phone orders with their `pixel_status` |
+| POST | `/api/phone-orders` | Bearer | Enter a phone order → queue the pixel event (`201`) |
+| GET | `/api/phone-orders/{id}` | Bearer | One phone order (check if it was sent) |
+
+Orders are not editable after saving: an event already sent to Meta cannot be changed.
+
+### Configuration (`.env`)
+
+```dotenv
+PHONE_PURCHASE_EVENT_NAME=PhoneCallPurchase
+PHONE_DEFAULT_COUNTRY_CODE=880   # 01712345678 → 8801712345678
+PHONE_DEFAULT_COUNTRY=bd         # sent hashed as user_data.country
+```
+
+Shared with the chat channels: `META_GRAPH_VERSION`, `META_ADS_ACCESS_TOKEN`, `PURCHASE_CURRENCY`,
+`META_CAPI_TEST_EVENT_CODE`, and the pixel's `capi_access_token`.
+
+### Limitations
+
+- **Depends on staff.** A wrong or missing campaign ID gives wrong reports. Organic is the default when unsure.
+- **Matching depends on the customer.** Meta can only credit the ad if the phone number (or name) belongs to a
+  Meta account. Expect fewer matched events than for Messenger / WhatsApp.
+- **7-day limit.** Orders must be entered within 7 days of the call.

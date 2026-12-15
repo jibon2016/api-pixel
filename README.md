@@ -2,7 +2,7 @@
 
 Sample Laravel 13 REST API (PHP 8.4, MySQL 8.4, Sanctum token auth) running in Docker.
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the system design and the Messenger order-attribution flow.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the system design and the order-attribution flow (Messenger, WhatsApp, phone call).
 
 ## Run
 
