@@ -1,7 +1,7 @@
 # Messenger module: design
 
-**Status:** the module skeleton exists in `Modules/Messenger`; the feature is planned, not built. **Scope:** Messenger only. For the whole system, including WhatsApp and phone orders,
-see [ARCHITECTURE.md](ARCHITECTURE.md). Where the two differ on Messenger, this file is newer
+**Status:** the module skeleton exists in `../../Modules/Messenger`; the feature is planned, not built. **Scope:** Messenger only. For the whole system, including WhatsApp and phone orders,
+see [ARCHITECTURE.md](../ARCHITECTURE.md). Where the two differ on Messenger, this file is newer
 (see [Changes from ARCHITECTURE.md](#12-changes-from-architecturemd)).
 
 ## 1. Goal
@@ -236,7 +236,7 @@ The ad name and customer name are extras. If either lookup fails, send the event
 ## 8. Data model
 
 Table names match ARCHITECTURE.md, so WhatsApp can be added later without changing them. The migrations live in
-`Modules/Messenger/Database/Migrations`, except the `pixels` change, which goes in `database/migrations` because the
+`../../Modules/Messenger/Database/Migrations`, except the `pixels` change, which goes in `../../database/migrations` because the
 pixel belongs to the main app.
 
 ```mermaid
@@ -263,7 +263,7 @@ Store every Meta ID as a **string**. The unique keys make repeated webhooks harm
 
 ## 9. API
 
-Routes live in `Modules/Messenger/Routes/api.php`, which already adds the `/api/messenger` prefix.
+Routes live in `../../Modules/Messenger/Routes/api.php`, which already adds the `/api/messenger` prefix.
 
 | Method | URL | Auth | Purpose |
 |---|---|---|---|
@@ -293,7 +293,7 @@ Any failed check returns `422` with a clear reason. Another user's Page or pixel
 
 ## 10. Setup
 
-### `.env`
+### `../../.env`
 
 ```dotenv
 META_APP_SECRET=
@@ -310,9 +310,9 @@ MESSENGER_PURCHASE_EVENT_NAME=Purchase
 ```
 
 `MESSENGER_PURCHASE_EVENT_NAME` is read in the module's `Config/config.php` as `messenger.purchase_event_name`. The other
-values are shared with WhatsApp and phone orders, so they stay in `config/services.php` under `services.meta`.
+values are shared with WhatsApp and phone orders, so they stay in `../../config/services.php` under `services.meta`.
 
-The Page ID, Page token, dataset ID and Conversions API token are stored per account in the database, not in `.env`.
+The Page ID, Page token, dataset ID and Conversions API token are stored per account in the database, not in `../../.env`.
 
 ### Meta permissions
 
@@ -339,7 +339,7 @@ Real customers need **Advanced Access** through App Review. Before that, only pe
 
 ## 11. Module structure and build plan
 
-Namespace: `Modules\Messenger`. `app/Providers/ModulesServiceProvider.php` loads the module automatically.
+Namespace: `Modules\Messenger`. `../../app/Providers/ModulesServiceProvider.php` loads the module automatically.
 Files marked ✓ already exist.
 
 ```text
@@ -381,11 +381,11 @@ Modules/Messenger/
 
 | File | Change |
 |---|---|
-| `database/migrations` | Add `capi_access_token` to `pixels` |
-| `app/Models/Pixel.php` | Fillable, hidden and encrypted `capi_access_token` |
+| `../../database/migrations` | Add `capi_access_token` to `pixels` |
+| `../../app/Models/Pixel.php` | Fillable, hidden and encrypted `capi_access_token` |
 | `app/Http/Requests/*PixelRequest.php` | Accept `capi_access_token` |
-| `app/Http/Resources/PixelResource.php` | Return `has_capi_access_token` (true or false), never the token |
-| `config/services.php` | New Graph version, and remove the `messenger` block |
+| `../../app/Http/Resources/PixelResource.php` | Return `has_capi_access_token` (true or false), never the token |
+| `../../config/services.php` | New Graph version, and remove the `messenger` block |
 
 The module may use `App\Models\User` and `App\Models\Pixel`. The main app must not use classes from the module.
 When WhatsApp is built, move the parts both need (contacts, referrals, orders, Graph client) into a shared module.
@@ -403,7 +403,7 @@ When WhatsApp is built, move the parts both need (contacts, referrals, orders, G
 
 ### Tests to write
 
-In `Modules/Messenger/Tests/Feature`. Run them with `php artisan test --testsuite=Modules`.
+In `../../Modules/Messenger/Tests/Feature`. Run them with `php artisan test --testsuite=Modules`.
 
 - Signature: valid, invalid, missing, and a body with Bangla text.
 - One request with several entries and events.
@@ -418,7 +418,7 @@ In `Modules/Messenger/Tests/Feature`. Run them with `php artisan test --testsuit
 
 | Topic | ARCHITECTURE.md | This design | Why |
 |---|---|---|---|
-| Location | `app/` | `Modules/Messenger` | Keeps the feature in one place |
+| Location | `../../app` | `../../Modules/Messenger` | Keeps the feature in one place |
 | Webhook URL | `/api/webhooks/messenger` | `/api/messenger/webhook` | The module's own prefix |
 | Pages URL | `/api/facebook-pages` | `/api/messenger/pages` | The module's own prefix |
 | Event name | `MessengerPurchase` | `Purchase` | Meta's listed messaging events include `Purchase`. Custom names aren't documented |
@@ -429,7 +429,7 @@ In `Modules/Messenger/Tests/Feature`. Run them with `php artisan test --testsuit
 | Name lookups | Before saving the order | In the send job, optional | A failed lookup can't lose an order |
 | Retries | 3 | 5 | Survives longer outages |
 
-`config/services.php` and `.env.example` still have the old event name and Graph version as defaults. Update them in step 1.
+`../../config/services.php` and `../../.env.example` still have the old event name and Graph version as defaults. Update them in step 1.
 
 ## 13. To confirm
 
