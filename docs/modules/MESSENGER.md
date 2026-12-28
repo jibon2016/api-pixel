@@ -70,7 +70,7 @@ sequenceDiagram
 
 ### Verification: `GET /api/messenger/webhook`
 
-If `hub.mode` is `subscribe` and `hub.verify_token` matches `META_WEBHOOK_VERIFY_TOKEN`, return `hub.challenge` as plain
+If `hub.mode` is `subscribe` and `hub.verify_token` matches `MESSENGER_WEBHOOK_VERIFY_TOKEN`, return `hub.challenge` as plain
 text. Otherwise return `403`. PHP changes the dots to underscores, so read `hub_mode`, `hub_verify_token` and `hub_challenge`.
 
 ### Receiving: `POST /api/messenger/webhook`
@@ -152,7 +152,7 @@ postback without one is logged (without message text) and skipped.
 }
 ```
 
-An echo counts as a confirmation when its text **contains** `ORDER_CONFIRM_PHRASE`. Before comparing, clean both texts the
+An echo counts as a confirmation when its text **contains** `MESSENGER_ORDER_CONFIRM_PHRASE`. Before comparing, clean both texts the
 same way: Unicode NFC, collapse spaces, trim. Only echoes are checked, so a customer typing the phrase does nothing.
 
 `timestamp` looks like milliseconds in Meta's message examples, but the docs don't state the unit and one example uses
@@ -163,7 +163,7 @@ seconds. Treat values above `100000000000` as milliseconds and the rest as secon
 Use the customer's latest referral that is:
 
 - on or before the confirmation time, and
-- no older than `ATTRIBUTION_WINDOW_DAYS` (28).
+- no older than `MESSENGER_ATTRIBUTION_WINDOW_DAYS` (28).
 
 If there is none, the order is **organic**: `ad_id` is `null`, and the event is still sent.
 
@@ -171,7 +171,7 @@ This is our own record of the ad. Meta does its own matching from the Page ID an
 
 ## 7. The Purchase event
 
-`POST https://graph.facebook.com/{META_GRAPH_VERSION}/{dataset_id}/events`, using the pixel's `capi_access_token`.
+`POST https://graph.facebook.com/{MESSENGER_GRAPH_VERSION}/{dataset_id}/events`, using the pixel's `capi_access_token`.
 
 ```json
 {
@@ -202,9 +202,9 @@ This is our own record of the ad. Meta does its own matching from the Page ID an
 
 - `event_time` is in **seconds**, taken from the echo timestamp.
 - `event_id` is the echo's `mid`, and stays the same on every retry.
-- `value` comes from `PURCHASE_DEFAULT_VALUE`. While it is `0`, Ads Manager can't show real revenue or ROAS.
+- `value` comes from `MESSENGER_EVENT_DEFAULT_VALUE`. While it is `0`, Ads Manager can't show real revenue or ROAS.
 - For organic orders, leave out the ad fields and set `attribution` to `organic`.
-- Add a top-level `test_event_code` only when `META_CAPI_TEST_EVENT_CODE` is set.
+- Add a top-level `test_event_code` only when `MESSENGER_CAPI_TEST_EVENT_CODE` is set.
 
 **Dataset rule:** a Page can be linked to only one dataset. The connected pixel's `pixel_id` must be that dataset.
 
@@ -293,26 +293,29 @@ Any failed check returns `422` with a clear reason. Another user's Page or pixel
 
 ## 10. Setup
 
-### `../../.env`
+### `Modules/Messenger/.env`
+
+The module has its own `.env`. Create it from the example: `cp Modules/Messenger/.env.example Modules/Messenger/.env`
 
 ```dotenv
-META_APP_SECRET=
-META_WEBHOOK_VERIFY_TOKEN=
-META_GRAPH_VERSION=v27.0
-META_ADS_ACCESS_TOKEN=
-META_CAPI_TEST_EVENT_CODE=
-
-ORDER_CONFIRM_PHRASE="আপনার অর্ডারটা কনফার্ম করা হলো"
-ATTRIBUTION_WINDOW_DAYS=28
-PURCHASE_CURRENCY=BDT
-PURCHASE_DEFAULT_VALUE=0
-MESSENGER_PURCHASE_EVENT_NAME=Purchase
+MESSENGER_APP_SECRET=
+MESSENGER_WEBHOOK_VERIFY_TOKEN=
+MESSENGER_GRAPH_VERSION=v27.0
+MESSENGER_ADS_ACCESS_TOKEN=
+MESSENGER_CAPI_TEST_EVENT_CODE=
+MESSENGER_ORDER_CONFIRM_PHRASE="আপনার অর্ডারটা কনফার্ম করা হলো"
+MESSENGER_ATTRIBUTION_WINDOW_DAYS=28
+MESSENGER_EVENT_NAME=Purchase
+MESSENGER_EVENT_CURRENCY=BDT
+MESSENGER_EVENT_DEFAULT_VALUE=0
 ```
 
-`MESSENGER_PURCHASE_EVENT_NAME` is read in the module's `Config/config.php` as `messenger.purchase_event_name`. The other
-values are shared with WhatsApp and phone orders, so they stay in `../../config/services.php` under `services.meta`.
+- `MessengerServiceProvider` loads this file, and `Config/config.php` turns it into settings such as `config('messenger.app_secret')`.
+- If the main `.env` or the server sets the same name, that value wins.
+- The file is ignored by Git, so create it on every machine and server.
+- After a change, run `php artisan config:clear` (or `config:cache` in production) and restart the queue worker.
 
-The Page ID, Page token, dataset ID and Conversions API token are stored per account in the database, not in `../../.env`.
+The Page ID, Page token, dataset ID and Conversions API token are stored per account in the database, not in `.env`.
 
 ### Meta permissions
 
@@ -344,7 +347,7 @@ Files marked ✓ already exist.
 
 ```text
 Modules/Messenger/
-├── Config/config.php                         ✓ add purchase_event_name
+├── Config/config.php                         ✓ reads the module's .env
 ├── Console/
 │   └── RequeuePendingPurchaseEvents.php      # hourly
 ├── Database/
@@ -385,7 +388,7 @@ Modules/Messenger/
 | `../../app/Models/Pixel.php` | Fillable, hidden and encrypted `capi_access_token` |
 | `app/Http/Requests/*PixelRequest.php` | Accept `capi_access_token` |
 | `../../app/Http/Resources/PixelResource.php` | Return `has_capi_access_token` (true or false), never the token |
-| `../../config/services.php` | New Graph version, and remove the `messenger` block |
+| `../../config/services.php` | Remove the `messenger` block, which the module replaces |
 
 The module may use `App\Models\User` and `App\Models\Pixel`. The main app must not use classes from the module.
 When WhatsApp is built, move the parts both need (contacts, referrals, orders, Graph client) into a shared module.
@@ -418,6 +421,7 @@ In `../../Modules/Messenger/Tests/Feature`. Run them with `php artisan test --te
 
 | Topic | ARCHITECTURE.md | This design | Why |
 |---|---|---|---|
+| Settings | Main `.env`, `META_...` | `Modules/Messenger/.env`, `MESSENGER_...` | The module keeps its own settings |
 | Location | `../../app` | `../../Modules/Messenger` | Keeps the feature in one place |
 | Webhook URL | `/api/webhooks/messenger` | `/api/messenger/webhook` | The module's own prefix |
 | Pages URL | `/api/facebook-pages` | `/api/messenger/pages` | The module's own prefix |
@@ -429,7 +433,7 @@ In `../../Modules/Messenger/Tests/Feature`. Run them with `php artisan test --te
 | Name lookups | Before saving the order | In the send job, optional | A failed lookup can't lose an order |
 | Retries | 3 | 5 | Survives longer outages |
 
-`../../config/services.php` and `../../.env.example` still have the old event name and Graph version as defaults. Update them in step 1.
+The module uses its own `MESSENGER_...` settings. The `META_...` ones in the main `.env` stay for WhatsApp and phone orders.
 
 ## 13. To confirm
 
