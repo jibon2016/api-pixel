@@ -17,6 +17,7 @@ class UpdatePixelRequest extends FormRequest
             'name' => ['sometimes', 'string', 'max:255'],
             'platform' => ['sometimes', 'in:facebook,google,tiktok,custom'],
             'pixel_id' => ['sometimes', 'string', 'max:255'],
+            'capi_access_token' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

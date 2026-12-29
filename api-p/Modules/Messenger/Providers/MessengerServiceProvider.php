@@ -3,9 +3,11 @@
 namespace Modules\Messenger\Providers;
 
 use Dotenv\Dotenv;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
+use Modules\Messenger\Models\FacebookPage;
 
 class MessengerServiceProvider extends ServiceProvider
 {
@@ -17,6 +19,8 @@ class MessengerServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        Relation::morphMap(['facebook_page' => FacebookPage::class]);
+
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
 
         if (! $this->app->routesAreCached()) {
