@@ -1,40 +1,30 @@
 # api-pixel
 
-Sample Laravel 13 REST API (PHP 8.4, MySQL 8.4, Sanctum token auth) running in Docker.
+Links Messenger, WhatsApp and phone call orders to the ads they came from, and reports them to Meta.
 
 New here? Start with the [project goal](docs/README.md), written in simple language.
 
-See [ARCHITECTURE.md](docs/ARCHITECTURE.md) for the system design and the order-attribution flow (Messenger, WhatsApp, phone call).
-See [MESSENGER.md](docs/modules/MESSENGER.md) for the design of the Messenger module (`Modules/Messenger`).
+## Folders
 
-## Run
+| Folder | What is inside |
+|---|---|
+| [`api/`](api/README.md) | Laravel 13 REST API, with its Docker setup and modules (`api/Modules`) |
+| [`docs/`](docs/README.md) | Project goal and technical design |
+
+## Quick start
+
+Run all `docker compose` commands from the `api` folder:
 
 ```bash
+cd api
 docker compose up -d --build
 curl http://localhost:8000/api
 ```
 
-The first start installs dependencies (if `vendor/` is missing), creates `.env` and runs migrations.
+See the [API README](api/README.md) for setup, endpoints and useful commands.
 
-## Endpoints
+## Docs
 
-| Method | URL | Auth |
-|---|---|---|
-| GET | /api | – |
-| POST | /api/auth/register | – |
-| POST | /api/auth/login | – |
-| GET | /api/auth/me | Bearer |
-| POST | /api/auth/logout | Bearer |
-| GET/POST | /api/pixels | Bearer |
-| GET/PUT/PATCH/DELETE | /api/pixels/{id} | Bearer |
-
-Send `Accept: application/json` and `Authorization: Bearer <token>`.
-
-## Useful commands
-
-```bash
-docker compose exec app php artisan migrate
-docker compose exec app php artisan test
-docker compose exec app composer require <package>
-docker compose down        # stop (add -v to delete DB data)
-```
+- [Project goal](docs/README.md)
+- [ARCHITECTURE.md](docs/ARCHITECTURE.md): system design and the order-attribution flow (Messenger, WhatsApp, phone call)
+- [MESSENGER.md](docs/modules/MESSENGER.md): design of the Messenger module (`api/Modules/Messenger`)
