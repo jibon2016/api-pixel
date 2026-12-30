@@ -1,0 +1,141 @@
+# Tests the Laravel API (api-p) and uploads it to shared hosting over FTPS.
+#
+# GitHub: Settings > Secrets and variables > Actions
+#   Secrets:   FTP_SERVER, FTP_USERNAME, FTP_PASSWORD
+#   Variables: FTP_SERVER_DIR  app folder, relative to the FTP login folder,
+#                              ending in "/", e.g. api-pixel/
+#
+# The domain's document root must be the "public" folder inside FTP_SERVER_DIR.
+# FTP cannot run commands, so migrations and the queue run from cron on the host.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'api-p/**'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never run two uploads at once, and never stop one halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  PHP_VERSION: '8.4'
+
+defaults:
+  run:
+    working-directory: api-p
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, bcmath, pdo_sqlite, zip
+          coverage: none
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare test environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - run: php artisan test
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 220
+    steps:
+      - name: Check deployment settings
+        working-directory: .
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_SERVER_DIR: ${{ vars.FTP_SERVER_DIR }}
+        run: |
+          for name in FTP_SERVER FTP_USERNAME FTP_PASSWORD FTP_SERVER_DIR; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is not set in the repository's Actions settings"
+              exit 1
+            fi
+          done
+          if [[ "$FTP_SERVER_DIR" != */ ]]; then
+            echo "::error::FTP_SERVER_DIR must end with /"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: mbstring, bcmath, zip
+          coverage: none
+
+      - name: Install production dependencies
+        run: composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
+
+      - name: Remove files the server does not need
+        run: |
+          rm -rf tests Modules/*/Tests docker Dockerfile compose.yaml .dockerignore \
+            phpunit.xml package.json vite.config.js .npmrc .editorconfig .gitattributes \
+            AGENTS.md CLAUDE.md README.md
+
+      # vendor and the app upload separately, each with its own time limit and its
+      # own record of what was uploaded. The action only saves that record when an
+      # upload finishes, so vendor (thousands of files) gets a long limit.
+      #
+      # Only changed files are uploaded after the first run. Files the workflow did
+      # not upload itself (.env, logs, user uploads) are left alone. The app goes
+      # last so new code never arrives before the packages it needs.
+      #
+      # Pinned to a commit because this action receives the FTP password.
+      - name: Upload vendor
+        timeout-minutes: 180
+        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          security: strict
+          timeout: 120000
+          local-dir: ./api-p/vendor/
+          server-dir: ${{ vars.FTP_SERVER_DIR }}vendor/
+          exclude: |
+            **/.env
+            **/.env.*
+
+      - name: Upload the app
+        timeout-minutes: 20
+        uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          security: strict
+          timeout: 120000
+          local-dir: ./api-p/
+          server-dir: ${{ vars.FTP_SERVER_DIR }}
+          # Replaces the default list, which would skip the .gitignore files that
+          # keep Laravel's empty storage folders in place.
+          exclude: |
+            vendor/**
+            **/.env
+            **/.env.*
