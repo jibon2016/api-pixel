@@ -58,7 +58,7 @@ jobs:
     needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 220
+    timeout-minutes: 340
     steps:
       - name: Check deployment settings
         working-directory: .
@@ -96,6 +96,11 @@ jobs:
             phpunit.xml package.json vite.config.js .npmrc .editorconfig .gitattributes \
             AGENTS.md CLAUDE.md README.md
 
+      # The hosting's FTP server drops the connection when it receives a 0-byte
+      # file (.gitkeep, favicon.ico), so give each empty file a single newline.
+      - name: Fill empty files
+        run: find . -type f -empty -print -exec sh -c 'for f; do echo > "$f"; done' _ {} +
+
       # vendor and the app upload separately, each with its own time limit and its
       # own record of what was uploaded. The action only saves that record when an
       # upload finishes, so vendor (thousands of files) gets a long limit.
@@ -106,7 +111,7 @@ jobs:
       #
       # Pinned to a commit because this action receives the FTP password.
       - name: Upload vendor
-        timeout-minutes: 180
+        timeout-minutes: 300
         uses: SamKirkland/FTP-Deploy-Action@110f9186c050f71550953127052e77650219c287 # v4.4.0
         with:
           server: ${{ secrets.FTP_SERVER }}
