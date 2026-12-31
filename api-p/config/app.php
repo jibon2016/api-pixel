@@ -123,4 +123,17 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Command Token
+    |--------------------------------------------------------------------------
+    |
+    | Protects /api/commands/{name}, which runs Artisan commands by URL on
+    | hosting without a terminal. Needs at least 32 characters. While it is
+    | empty, those routes are switched off.
+    |
+    */
+
+    'command_token' => env('COMMAND_TOKEN'),
+
 ];

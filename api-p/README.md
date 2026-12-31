@@ -35,6 +35,7 @@ cp -n Modules/Messenger/.env.example Modules/Messenger/.env
 | POST | /api/auth/logout | Bearer |
 | GET/POST | /api/pixels | Bearer |
 | GET/PUT/PATCH/DELETE | /api/pixels/{id} | Bearer |
+| GET | /api/commands/{name} | Command token |
 
 Send `Accept: application/json` and `Authorization: Bearer <token>`.
 
@@ -46,3 +47,32 @@ docker compose exec app php artisan test
 docker compose exec app composer require <package>
 docker compose down        # stop (add -v to delete DB data)
 ```
+
+## Run commands by URL (shared hosting)
+
+For hosting without a terminal. Set `COMMAND_TOKEN` in the server's `.env` to at least 32 random characters, for
+example from `openssl rand -hex 32`, then open:
+
+```
+https://YOUR-DOMAIN/api/commands/deploy?token=YOUR_TOKEN
+```
+
+| Name | What it does |
+|---|---|
+| `deploy` | Clears the config, event, route and view caches, runs migrations, then builds the caches again. Use after every upload |
+| `migrate` | Runs new migrations |
+| `migrate-status` | Lists the migrations and whether they ran |
+| `optimize` | Builds the config, event, route and view caches |
+| `optimize-clear` | Removes those caches |
+| `cache-clear` | Clears the application cache |
+| `queue-work` | Processes waiting jobs for about 20 seconds. For testing; use cron for regular work |
+| `queue-failed` | Lists failed jobs |
+| `queue-retry` | Puts all failed jobs back in the queue |
+
+The JSON reply has `success`, `message` and the output of each command. Status `200` means it worked, `500` means a
+command failed, and `403` means the token is wrong or not set.
+
+- After changing a `.env` file, open `optimize-clear` first, then `deploy`. Cached settings are used until then.
+- If `COMMAND_TOKEN` was added while the config was cached, delete `bootstrap/cache/config.php` by hand once.
+- The URL contains the token, so don't share it. Tools can send it as `Authorization: Bearer <token>` instead,
+  which keeps it out of the server's access log.
